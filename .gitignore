@@ -1,0 +1,15 @@
+# Secrets & credentials
+.env
+credentials.json
+token.json
+
+# Local runtime state
+data/
+*.db
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
