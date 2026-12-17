@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+import html
 import os
 import uuid
 from datetime import datetime
 
+import pandas as pd
 import streamlit as st
 from dotenv import load_dotenv
 
@@ -26,9 +28,133 @@ from src.storage import TwinStorage
 load_dotenv()
 
 st.set_page_config(
-    page_title="Personal Digital Twin (PS 1.6)",
+    page_title="Personal Digital Twin · PS 1.6",
     page_icon="🤖",
     layout="wide",
+)
+
+# --- Custom Executive Dark Theme CSS ---
+st.markdown(
+    """
+    <style>
+    .block-container {
+        padding-top: 1.5rem;
+        padding-bottom: 2rem;
+    }
+    .hero-banner {
+        background: linear-gradient(135deg, rgba(99,102,241,0.18) 0%, rgba(16,185,129,0.10) 100%);
+        border: 1px solid rgba(99,102,241,0.35);
+        border-radius: 14px;
+        padding: 1.1rem 1.4rem;
+        margin-bottom: 1rem;
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        flex-wrap: wrap;
+        gap: 0.75rem;
+    }
+    .hero-title {
+        font-size: 1.55rem;
+        font-weight: 700;
+        color: #F9FAFB;
+        margin: 0;
+        line-height: 1.2;
+    }
+    .hero-sub {
+        font-size: 0.9rem;
+        color: #9CA3AF;
+        margin-top: 0.25rem;
+    }
+    .team-badge {
+        background: rgba(99,102,241,0.22);
+        border: 1px solid rgba(129,140,248,0.5);
+        color: #C7D2FE;
+        padding: 0.35rem 0.85rem;
+        border-radius: 999px;
+        font-size: 0.8rem;
+        font-weight: 600;
+        letter-spacing: 0.02em;
+    }
+    .kpi-card {
+        background: #111827;
+        border: 1px solid #1F2937;
+        border-radius: 12px;
+        padding: 0.85rem 1rem;
+    }
+    .kpi-label {
+        font-size: 0.78rem;
+        color: #9CA3AF;
+        text-transform: uppercase;
+        letter-spacing: 0.05em;
+    }
+    .kpi-value {
+        font-size: 1.65rem;
+        font-weight: 700;
+        color: #F9FAFB;
+        margin-top: 0.15rem;
+    }
+    .pill {
+        display: inline-block;
+        padding: 0.2rem 0.65rem;
+        border-radius: 999px;
+        font-size: 0.75rem;
+        font-weight: 600;
+        letter-spacing: 0.03em;
+    }
+    .pill-green { background: rgba(16,185,129,0.18); color: #6EE7B7; border: 1px solid rgba(16,185,129,0.4); }
+    .pill-amber { background: rgba(245,158,11,0.18); color: #FCD34D; border: 1px solid rgba(245,158,11,0.4); }
+    .pill-red { background: rgba(239,68,68,0.18); color: #FCA5A5; border: 1px solid rgba(239,68,68,0.4); }
+    .pill-indigo { background: rgba(99,102,241,0.20); color: #C7D2FE; border: 1px solid rgba(99,102,241,0.45); }
+    .email-card {
+        background: #0F172A;
+        border: 1px solid #1E293B;
+        border-left: 4px solid #6366F1;
+        border-radius: 10px;
+        padding: 0.9rem 1.1rem;
+        margin-top: 0.4rem;
+    }
+    .email-meta {
+        font-size: 0.8rem;
+        color: #94A3B8;
+        margin-bottom: 0.55rem;
+        border-bottom: 1px solid #1E293B;
+        padding-bottom: 0.45rem;
+    }
+    .email-body {
+        font-size: 0.92rem;
+        color: #E2E8F0;
+        white-space: pre-wrap;
+        line-height: 1.5;
+    }
+    .timeline-slot {
+        border-radius: 10px;
+        padding: 0.7rem 1rem;
+        margin-bottom: 0.55rem;
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        flex-wrap: wrap;
+        gap: 0.5rem;
+    }
+    .slot-deepwork {
+        background: rgba(139,92,246,0.14);
+        border: 1px dashed rgba(167,139,250,0.55);
+    }
+    .slot-fixed {
+        background: rgba(16,185,129,0.12);
+        border: 1px solid rgba(16,185,129,0.4);
+    }
+    .slot-flex {
+        background: rgba(59,130,246,0.12);
+        border: 1px solid rgba(59,130,246,0.4);
+    }
+    .slot-auto {
+        background: rgba(99,102,241,0.18);
+        border: 1px solid rgba(129,140,248,0.6);
+    }
+    </style>
+    """,
+    unsafe_allow_html=True,
 )
 
 storage = TwinStorage(data_dir="data")
@@ -49,10 +175,32 @@ def get_calendar_adapter(mode: str):
     return DemoCalendarAdapter(storage, default_demo_events)
 
 
+def _calc_focus_hours() -> float:
+    total_mins = 0
+    for b in config.deep_work_blocks:
+        try:
+            sh, sm = [int(x) for x in b.start_time.split(":")]
+            eh, em = [int(x) for x in b.end_time.split(":")]
+            total_mins += max(0, (eh * 60 + em) - (sh * 60 + sm))
+        except Exception:
+            continue
+    return round(total_mins / 60.0, 1)
+
+
+def _status_pill(status: str) -> str:
+    if status == "auto_executed":
+        return '<span class="pill pill-green">AUTO-EXECUTED</span>'
+    if status == "pending_approval":
+        return '<span class="pill pill-amber">HELD FOR APPROVAL</span>'
+    if status == "approved":
+        return '<span class="pill pill-green">APPROVED</span>'
+    return '<span class="pill pill-red">REJECTED</span>'
+
+
 # --- Sidebar: Mode, AI Status & Demo Controls ---
 with st.sidebar:
     st.title("🤖 Digital Twin")
-    st.caption("PS 1.6 · Autonomous Calendar & Auto-Reply Agent")
+    st.caption("Autonomous Calendar & Auto-Reply Agent")
 
     calendar_mode = st.radio(
         "Calendar Backend",
@@ -80,32 +228,76 @@ with st.sidebar:
     elif openai_ready:
         st.success("AI Engine: OpenAI API active")
     else:
-        st.info("AI Engine: Built-in Heuristic Mode (add GEMINI_API_KEY or OPENAI_API_KEY in .env for LLM mode)")
+        st.info(
+            "AI Engine: Built-in Heuristic Mode (add GEMINI_API_KEY or OPENAI_API_KEY in .env for LLM mode)"
+        )
 
     st.divider()
-    pending_count = len(list_pending_plans(storage))
-    audit_count = len(storage.list_audit())
-    col_m1, col_m2 = st.columns(2)
-    col_m1.metric("Pending", pending_count)
-    col_m2.metric("Audit Logs", audit_count)
-
-    st.divider()
+    st.markdown("**Quick Demo Controls**")
     if st.button("🔄 Reset Demo Data", use_container_width=True):
         storage.reset_all(default_demo_config(), default_demo_events())
         st.session_state.pop("last_plan", None)
+        st.session_state.pop("batch_plans", None)
         st.success("Reset to clean demo state.")
         st.rerun()
 
 
-st.header("Personal Digital Twin — Operations Console")
+# --- Hero Header & Top KPI Strip ---
+pending_plans = list_pending_plans(storage)
+audit_entries = storage.list_audit(limit=100)
+auto_handled = sum(1 for e in audit_entries if e.status == "auto_executed")
+conflicts_resolved = sum(
+    1
+    for e in audit_entries
+    if "Moved" in e.calendar_diff or "Proposed alternative" in e.calendar_diff
+)
+focus_hours = _calc_focus_hours()
+
+st.markdown(
+    f"""
+    <div class="hero-banner">
+        <div>
+            <div class="hero-title">Personal Digital Twin — Operations Console</div>
+            <div class="hero-sub">
+                Owner: <strong>{html.escape(config.owner_name)}</strong> ·
+                Hours: <strong>{html.escape(config.work_start)}–{html.escape(config.work_end)}</strong> ·
+                Tone: <strong>{html.escape(config.tone)}</strong> ·
+                Buffer: <strong>{config.buffer_minutes} min</strong>
+            </div>
+        </div>
+        <div class="team-badge">Team Gunners · PS 1.6</div>
+    </div>
+    """,
+    unsafe_allow_html=True,
+)
+
+k1, k2, k3, k4 = st.columns(4)
+k1.markdown(
+    f'<div class="kpi-card"><div class="kpi-label">Auto-Handled</div><div class="kpi-value">{auto_handled}</div></div>',
+    unsafe_allow_html=True,
+)
+k2.markdown(
+    f'<div class="kpi-card"><div class="kpi-label">Awaiting Approval</div><div class="kpi-value">{len(pending_plans)}</div></div>',
+    unsafe_allow_html=True,
+)
+k3.markdown(
+    f'<div class="kpi-card"><div class="kpi-label">Conflicts Resolved</div><div class="kpi-value">{conflicts_resolved}</div></div>',
+    unsafe_allow_html=True,
+)
+k4.markdown(
+    f'<div class="kpi-card"><div class="kpi-label">Protected Focus / Day</div><div class="kpi-value">{focus_hours}h</div></div>',
+    unsafe_allow_html=True,
+)
+
+st.write("")
 
 tab_inbox, tab_approvals, tab_calendar, tab_rules, tab_audit = st.tabs(
     [
         "1. Inbox & Live Triage",
-        f"2. Approval Queue ({pending_count})",
+        f"2. Approval Queue ({len(pending_plans)})",
         "3. Calendar & Conflicts",
         "4. Rules & Contacts",
-        "5. Action Audit Log",
+        f"5. Action Audit Log ({len(audit_entries)})",
     ]
 )
 
@@ -114,10 +306,39 @@ tab_inbox, tab_approvals, tab_calendar, tab_rules, tab_audit = st.tabs(
 # TAB 1: INBOX & LIVE TRIAGE (Steps 2-7)
 # ==============================================================================
 with tab_inbox:
-    st.subheader("Receive & Process Incoming Message")
+    top_left, top_right = st.columns([3, 1.4])
+    with top_left:
+        st.subheader("Receive & Process Incoming Message")
+    with top_right:
+        if st.button(
+            "▶ Simulate Full Day (Run All 4 Scenarios)",
+            use_container_width=True,
+            help="Resets to clean demo state and runs all 4 realistic scenarios sequentially.",
+        ):
+            storage.reset_all(config, default_demo_events())
+            batch = []
+            for sample in get_sample_messages().values():
+                batch.append(process_incoming_message(sample, config, calendar, storage))
+            st.session_state["batch_plans"] = batch
+            st.session_state["last_plan"] = batch[-1]
+            st.rerun()
+
+    batch_plans = st.session_state.get("batch_plans")
+    if batch_plans:
+        st.markdown("**Full-Day Simulation Results**")
+        bcols = st.columns(len(batch_plans))
+        for idx, bplan in enumerate(batch_plans):
+            with bcols[idx]:
+                with st.container(border=True):
+                    st.markdown(_status_pill(bplan.status), unsafe_allow_html=True)
+                    st.markdown(f"**{bplan.message.sender_name}**")
+                    st.caption(bplan.message.subject)
+                    st.write(f"Category: `{bplan.triage.category}`")
+                    st.write(f"Calendar: `{bplan.calendar_proposal.action_type}`")
+
     samples = get_sample_messages()
     selected_sample = st.selectbox(
-        "Load a realistic scenario (or edit fields below to test custom messages):",
+        "Load a realistic scenario (or choose Custom Message to test your own):",
         ["Custom Message"] + list(samples.keys()),
     )
 
@@ -131,14 +352,16 @@ with tab_inbox:
         default_name = "Samira Patel"
         default_email = "priya.team@woxsen-demo.in"
         default_subject = "Sync on prototype demo"
-        default_body = f"Hi {config.owner_name}, can we meet today at 15:00 for 30 minutes to test the final demo?"
+        default_body = (
+            f"Hi {config.owner_name}, can we meet today at 15:00 for 30 minutes to test the final demo?"
+        )
 
     with st.form("incoming_message_form"):
         c1, c2 = st.columns(2)
         sender_name = c1.text_input("Sender Name", value=default_name)
         sender_email = c2.text_input("Sender Email", value=default_email)
         subject = st.text_input("Subject", value=default_subject)
-        body = st.text_area("Message Body", value=default_body, height=120)
+        body = st.text_area("Message Body", value=default_body, height=110)
         submitted = st.form_submit_button("⚡ Run Digital Twin Workflow", type="primary")
 
     if submitted:
@@ -153,6 +376,7 @@ with tab_inbox:
         try:
             plan = process_incoming_message(msg, config, calendar, storage)
             st.session_state["last_plan"] = plan
+            st.session_state.pop("batch_plans", None)
             st.rerun()
         except Exception as exc:
             st.error(f"Workflow execution failed: {exc}")
@@ -160,47 +384,67 @@ with tab_inbox:
     last_plan = st.session_state.get("last_plan")
     if last_plan:
         st.divider()
-        st.subheader("Agent Decision Trace (Steps 3 → 8)")
+        st.markdown(
+            f"### Latest Decision Trace &nbsp; {_status_pill(last_plan.status)}",
+            unsafe_allow_html=True,
+        )
         s1, s2, s3, s4 = st.columns(4)
         s1.metric("Category", last_plan.triage.category)
         s2.metric("Urgency", last_plan.triage.urgency.upper())
         s3.metric("Calendar Action", last_plan.calendar_proposal.action_type)
-        s4.metric("Status", last_plan.status.upper())
+        s4.metric("Confidence", f"{last_plan.triage.confidence:.0%}")
 
         c_left, c_right = st.columns(2)
         with c_left:
-            st.markdown("**Step 3 — Triage & Intent**")
-            st.write(f"- **Summary:** {last_plan.triage.summary}")
-            st.write(f"- **Sensitive Flag:** `{last_plan.triage.is_sensitive}`")
-            st.write(f"- **Classifier:** `{last_plan.triage.classifier_source}` (confidence `{last_plan.triage.confidence:.2f}`)")
-            st.write(f"- **Reasoning:** {last_plan.triage.reasoning}")
+            with st.container(border=True):
+                st.markdown("**Step 3 — Triage & Intent**")
+                st.write(f"- **Summary:** {last_plan.triage.summary}")
+                st.write(f"- **Sensitive Topic:** `{last_plan.triage.is_sensitive}`")
+                st.write(f"- **Classifier:** `{last_plan.triage.classifier_source}`")
+                st.write(f"- **Reasoning:** {last_plan.triage.reasoning}")
 
-            st.markdown("**Steps 4 & 5 — Calendar Negotiation**")
-            st.write(f"- **Decision:** `{last_plan.calendar_proposal.action_type}`")
-            if last_plan.calendar_proposal.proposed_start_iso:
-                st.write(
-                    f"- **Proposed Slot:** `{last_plan.calendar_proposal.proposed_start_iso}` → `{last_plan.calendar_proposal.proposed_end_iso}`"
-                )
-            if last_plan.calendar_proposal.bumped_event_title:
-                st.warning(
-                    f"Rescheduled lower-priority task **'{last_plan.calendar_proposal.bumped_event_title}'** "
-                    f"to `{last_plan.calendar_proposal.bumped_new_start_iso}`"
-                )
-            st.write(f"- **Details:** {last_plan.calendar_proposal.explanation}")
+            with st.container(border=True):
+                st.markdown("**Steps 4 & 5 — Calendar Negotiation**")
+                st.write(f"- **Decision:** `{last_plan.calendar_proposal.action_type}`")
+                if last_plan.calendar_proposal.proposed_start_iso:
+                    st.write(
+                        f"- **Proposed Slot:** `{last_plan.calendar_proposal.proposed_start_iso}` → `{last_plan.calendar_proposal.proposed_end_iso}`"
+                    )
+                if last_plan.calendar_proposal.bumped_event_title:
+                    st.warning(
+                        f"Rescheduled lower-priority task **'{last_plan.calendar_proposal.bumped_event_title}'** "
+                        f"to `{last_plan.calendar_proposal.bumped_new_start_iso}`"
+                    )
+                st.write(f"- **Explanation:** {last_plan.calendar_proposal.explanation}")
 
         with c_right:
-            st.markdown("**Step 6 — Guardrails Check**")
-            for rule in last_plan.guardrail.matched_rules:
-                st.write(f"✅ {rule}")
-            for block in last_plan.guardrail.block_reasons:
-                st.error(f"🛑 {block}")
+            with st.container(border=True):
+                st.markdown("**Step 6 — Guardrails Evaluation**")
+                for rule in last_plan.guardrail.matched_rules:
+                    st.write(f"✅ {rule}")
+                for block in last_plan.guardrail.block_reasons:
+                    st.error(f"🛑 {block}")
 
             st.markdown(f"**Step 7 — Drafted Reply (Tone: `{config.tone}`)**")
-            st.code(last_plan.draft_reply, language=None)
+            st.markdown(
+                f"""
+                <div class="email-card">
+                    <div class="email-meta">
+                        <strong>To:</strong> {html.escape(last_plan.message.sender_name)} &lt;{html.escape(last_plan.message.sender_email)}&gt;<br/>
+                        <strong>Subject:</strong> Re: {html.escape(last_plan.message.subject)}
+                    </div>
+                    <div class="email-body">{html.escape(last_plan.draft_reply)}</div>
+                </div>
+                """,
+                unsafe_allow_html=True,
+            )
+            st.write("")
             if last_plan.status == "auto_executed":
-                st.success("Auto-executed and recorded in Audit Log.")
+                st.success("Auto-executed and recorded in Audit Log (Tab 5).")
             else:
-                st.warning("Paused by Guardrails — open the **Approval Queue** tab to Approve or Reject.")
+                st.warning(
+                    "Paused by Guardrails — open **Tab 2 (Approval Queue)** to edit, approve, or reject."
+                )
 
 
 # ==============================================================================
@@ -208,19 +452,21 @@ with tab_inbox:
 # ==============================================================================
 with tab_approvals:
     st.subheader("Guardrail Approval Queue")
-    pending = list_pending_plans(storage)
-    if not pending:
-        st.info("No pending actions! Actions blocked by guardrails appear here for 1-click review.")
+    if not pending_plans:
+        st.info(
+            "No pending actions! Actions blocked by guardrails appear here for 1-click review."
+        )
     else:
-        for plan in pending:
+        for plan in pending_plans:
             with st.container(border=True):
                 st.markdown(
-                    f"**From:** {plan.message.sender_name} (`{plan.message.sender_email}`) · "
-                    f"**Subject:** {plan.message.subject}"
+                    f"{_status_pill(plan.status)} &nbsp; **From:** {html.escape(plan.message.sender_name)} "
+                    f"(`{html.escape(plan.message.sender_email)}`) · **Subject:** {html.escape(plan.message.subject)}",
+                    unsafe_allow_html=True,
                 )
                 st.caption(
                     f"Category: `{plan.triage.category}` | Urgency: `{plan.triage.urgency}` | "
-                    f"Blocked because: {', '.join(plan.guardrail.block_reasons)}"
+                    f"Guardrail Hold: {', '.join(plan.guardrail.block_reasons)}"
                 )
                 if plan.calendar_proposal.proposed_start_iso:
                     st.write(
@@ -228,12 +474,12 @@ with tab_approvals:
                         f"`{plan.calendar_proposal.proposed_start_iso}` — {plan.calendar_proposal.explanation}"
                     )
                 edited_reply = st.text_area(
-                    "Review / Edit Reply",
+                    "Review / Edit Reply Before Sending",
                     value=plan.draft_reply,
                     key=f"reply_edit_{plan.plan_id}",
                     height=110,
                 )
-                b1, b2, _ = st.columns([1, 1, 4])
+                b1, b2, _ = st.columns([1.2, 1, 4])
                 if b1.button("✅ Approve & Execute", key=f"approve_{plan.plan_id}", type="primary"):
                     resolve_pending_plan(
                         plan.plan_id,
@@ -262,25 +508,84 @@ with tab_approvals:
 # TAB 3: CALENDAR & CONFLICTS (Step 4)
 # ==============================================================================
 with tab_calendar:
-    st.subheader("Schedule & Protected Deep-Work Blocks")
+    st.subheader("Visual Schedule & Protected Deep-Work Timeline")
+    st.markdown(
+        '<span class="pill pill-indigo">Protected Deep Work</span> '
+        '<span class="pill pill-green">Fixed / High-Priority</span> '
+        '<span class="pill pill-amber" style="background:rgba(59,130,246,0.18);color:#93C5FD;border-color:rgba(59,130,246,0.4)">Flexible Task</span>',
+        unsafe_allow_html=True,
+    )
+    st.write("")
+
     try:
         win_start, win_end = default_window_bounds(days=4)
         events = calendar.list_events(win_start, win_end)
-        if not events:
-            st.info("No events found in the next 4 days.")
-        else:
-            rows = [
-                {
-                    "Start": ev.start_iso.replace("T", " "),
-                    "End": ev.end_iso[11:16],
-                    "Title": ev.title,
-                    "Priority": ev.priority,
-                    "Flexible": "Yes" if ev.flexible else "No",
-                    "Source": ev.source,
-                }
-                for ev in events
-            ]
-            st.dataframe(rows, use_container_width=True, hide_index=True)
+
+        # Build merged visual timeline per day (events + configured deep-work blocks)
+        days_present = sorted(
+            {ev.start_iso[:10] for ev in events} | {datetime.now().strftime("%Y-%m-%d")}
+        )
+        for day_str in days_present:
+            st.markdown(f"#### 📅 {day_str}")
+            timeline_items = []
+            for block in config.deep_work_blocks:
+                timeline_items.append(
+                    {
+                        "sort_key": f"{day_str}T{block.start_time}:00",
+                        "time_range": f"{block.start_time} – {block.end_time}",
+                        "title": f"🛡️ {block.label}",
+                        "meta": "VIP override allowed" if block.allow_vip_override else "Strict block",
+                        "css": "slot-deepwork",
+                        "badge": '<span class="pill pill-indigo">DEEP WORK</span>',
+                    }
+                )
+            for ev in events:
+                if ev.start_iso[:10] != day_str:
+                    continue
+                is_auto = "Auto-scheduled" in ev.notes
+                css = "slot-auto" if is_auto else ("slot-flex" if ev.flexible else "slot-fixed")
+                badge_txt = "AUTO-BOOKED" if is_auto else ("FLEXIBLE" if ev.flexible else "FIXED")
+                badge_cls = "pill-indigo" if is_auto else ("pill-amber" if ev.flexible else "pill-green")
+                timeline_items.append(
+                    {
+                        "sort_key": ev.start_iso,
+                        "time_range": f"{ev.start_iso[11:16]} – {ev.end_iso[11:16]}",
+                        "title": ev.title,
+                        "meta": f"Priority {ev.priority} · {ev.source}",
+                        "css": css,
+                        "badge": f'<span class="pill {badge_cls}">{badge_txt}</span>',
+                    }
+                )
+            timeline_items.sort(key=lambda x: x["sort_key"])
+            for item in timeline_items:
+                st.markdown(
+                    f"""
+                    <div class="timeline-slot {item['css']}">
+                        <div>
+                            <strong>{html.escape(item['time_range'])}</strong> &nbsp;·&nbsp;
+                            <strong>{html.escape(item['title'])}</strong>
+                            <div style="font-size:0.78rem;color:#9CA3AF;">{html.escape(item['meta'])}</div>
+                        </div>
+                        <div>{item['badge']}</div>
+                    </div>
+                    """,
+                    unsafe_allow_html=True,
+                )
+
+        with st.expander("📋 Raw Calendar Table"):
+            if events:
+                rows = [
+                    {
+                        "Start": ev.start_iso.replace("T", " "),
+                        "End": ev.end_iso[11:16],
+                        "Title": ev.title,
+                        "Priority": ev.priority,
+                        "Flexible": "Yes" if ev.flexible else "No",
+                        "Source": ev.source,
+                    }
+                    for ev in events
+                ]
+                st.dataframe(rows, use_container_width=True, hide_index=True)
     except Exception as exc:
         st.error(f"Could not load calendar events: {exc}")
 
@@ -315,96 +620,116 @@ with tab_calendar:
 # ==============================================================================
 with tab_rules:
     st.subheader("Configure Digital Twin Rules, Contacts & Tone")
-    with st.form("rules_form"):
-        rc1, rc2, rc3 = st.columns(3)
-        owner_name = rc1.text_input("Your Name", value=config.owner_name)
-        work_start = rc2.text_input("Meeting Hours Start (HH:MM)", value=config.work_start)
-        work_end = rc3.text_input("Meeting Hours End (HH:MM)", value=config.work_end)
 
-        rc4, rc5, rc6 = st.columns(3)
-        buffer_minutes = rc4.number_input(
-            "Buffer Between Meetings (min)", min_value=0, max_value=60, value=config.buffer_minutes
-        )
-        tone = rc5.selectbox(
-            "Auto-Reply Tone",
-            ["concise", "warm_professional", "friendly_casual", "executive"],
-            index=["concise", "warm_professional", "friendly_casual", "executive"].index(config.tone),
-        )
-        default_dur = rc6.number_input(
-            "Default Meeting Length (min)", min_value=15, max_value=120, value=config.default_meeting_minutes
-        )
+    rc1, rc2, rc3 = st.columns(3)
+    owner_name = rc1.text_input("Your Name", value=config.owner_name)
+    work_start = rc2.text_input("Meeting Hours Start (HH:MM)", value=config.work_start)
+    work_end = rc3.text_input("Meeting Hours End (HH:MM)", value=config.work_end)
 
-        g1, g2 = st.columns(2)
-        allow_unknown = g1.checkbox(
-            "Allow auto-reply to unknown senders (not recommended)",
-            value=config.allow_auto_reply_unknown_senders,
-        )
-        allow_reschedule = g2.checkbox(
-            "Allow auto-rescheduling lower-priority flexible tasks",
-            value=config.allow_auto_reschedule_low_priority,
-        )
+    rc4, rc5, rc6 = st.columns(3)
+    buffer_minutes = rc4.number_input(
+        "Buffer Between Meetings (min)", min_value=0, max_value=60, value=config.buffer_minutes
+    )
+    tone = rc5.selectbox(
+        "Auto-Reply Tone",
+        ["concise", "warm_professional", "friendly_casual", "executive"],
+        index=["concise", "warm_professional", "friendly_casual", "executive"].index(config.tone),
+    )
+    default_dur = rc6.number_input(
+        "Default Meeting Length (min)", min_value=15, max_value=120, value=config.default_meeting_minutes
+    )
 
-        st.markdown("**Protected Deep-Work Blocks**")
-        dw_lines = "\n".join(
-            f"{b.label}|{b.start_time}|{b.end_time}|{'vip_ok' if b.allow_vip_override else 'strict'}"
+    g1, g2 = st.columns(2)
+    allow_unknown = g1.checkbox(
+        "Allow auto-reply to unknown senders (not recommended)",
+        value=config.allow_auto_reply_unknown_senders,
+    )
+    allow_reschedule = g2.checkbox(
+        "Allow auto-rescheduling lower-priority flexible tasks",
+        value=config.allow_auto_reschedule_low_priority,
+    )
+
+    st.markdown("**Protected Deep-Work Blocks**")
+    dw_df = pd.DataFrame(
+        [
+            {
+                "Label": b.label,
+                "Start (HH:MM)": b.start_time,
+                "End (HH:MM)": b.end_time,
+                "VIP Override": b.allow_vip_override,
+            }
             for b in config.deep_work_blocks
-        )
-        dw_input = st.text_area(
-            "One per line: Label|HH:MM|HH:MM|vip_ok_or_strict",
-            value=dw_lines,
-            height=90,
-        )
+        ]
+    )
+    edited_dw = st.data_editor(
+        dw_df,
+        num_rows="dynamic",
+        use_container_width=True,
+        hide_index=True,
+        key="dw_editor",
+    )
 
-        st.markdown("**Priority Whitelist Contacts**")
-        contact_lines = "\n".join(
-            f"{c.name}|{c.email}|{c.priority}|{'reply' if c.auto_reply_allowed else 'no_reply'}|{'book' if c.auto_book_allowed else 'no_book'}"
+    st.markdown("**Priority Whitelist Contacts**")
+    contacts_df = pd.DataFrame(
+        [
+            {
+                "Name": c.name,
+                "Email": c.email,
+                "Priority (1-5)": c.priority,
+                "Auto-Reply": c.auto_reply_allowed,
+                "Auto-Book": c.auto_book_allowed,
+            }
             for c in config.priority_contacts
-        )
-        contacts_input = st.text_area(
-            "One per line: Name|email|priority(1-5)|reply/no_reply|book/no_book",
-            value=contact_lines,
-            height=110,
-        )
+        ]
+    )
+    edited_contacts = st.data_editor(
+        contacts_df,
+        num_rows="dynamic",
+        use_container_width=True,
+        hide_index=True,
+        column_config={
+            "Priority (1-5)": st.column_config.NumberColumn(min_value=1, max_value=5, step=1)
+        },
+        key="contacts_editor",
+    )
 
-        if st.form_submit_button("💾 Save Twin Rules", type="primary"):
-            new_blocks = []
-            for line in dw_input.splitlines():
-                parts = [p.strip() for p in line.split("|")]
-                if len(parts) >= 3:
-                    new_blocks.append(
-                        DeepWorkBlock(
-                            label=parts[0],
-                            start_time=parts[1],
-                            end_time=parts[2],
-                            allow_vip_override=(len(parts) > 3 and parts[3] == "vip_ok"),
-                        )
+    if st.button("💾 Save Twin Rules", type="primary"):
+        new_blocks = []
+        for _, row in edited_dw.iterrows():
+            if pd.notna(row.get("Label")) and str(row.get("Label")).strip():
+                new_blocks.append(
+                    DeepWorkBlock(
+                        label=str(row["Label"]).strip(),
+                        start_time=str(row.get("Start (HH:MM)", "09:30")).strip(),
+                        end_time=str(row.get("End (HH:MM)", "11:30")).strip(),
+                        allow_vip_override=bool(row.get("VIP Override", False)),
                     )
-            new_contacts = []
-            for line in contacts_input.splitlines():
-                parts = [p.strip() for p in line.split("|")]
-                if len(parts) >= 3:
-                    new_contacts.append(
-                        ContactRule(
-                            name=parts[0],
-                            email=parts[1],
-                            priority=int(parts[2]),
-                            auto_reply_allowed=(len(parts) <= 3 or parts[3] == "reply"),
-                            auto_book_allowed=(len(parts) > 4 and parts[4] == "book"),
-                        )
+                )
+        new_contacts = []
+        for _, row in edited_contacts.iterrows():
+            if pd.notna(row.get("Email")) and str(row.get("Email")).strip():
+                new_contacts.append(
+                    ContactRule(
+                        name=str(row.get("Name", "Contact")).strip(),
+                        email=str(row["Email"]).strip(),
+                        priority=int(row.get("Priority (1-5)", 3) or 3),
+                        auto_reply_allowed=bool(row.get("Auto-Reply", True)),
+                        auto_book_allowed=bool(row.get("Auto-Book", False)),
                     )
-            config.owner_name = owner_name.strip()
-            config.work_start = work_start.strip()
-            config.work_end = work_end.strip()
-            config.buffer_minutes = int(buffer_minutes)
-            config.tone = tone
-            config.default_meeting_minutes = int(default_dur)
-            config.allow_auto_reply_unknown_senders = allow_unknown
-            config.allow_auto_reschedule_low_priority = allow_reschedule
-            config.deep_work_blocks = new_blocks
-            config.priority_contacts = new_contacts
-            storage.save_config(config)
-            st.success("Twin configuration saved!")
-            st.rerun()
+                )
+        config.owner_name = owner_name.strip()
+        config.work_start = work_start.strip()
+        config.work_end = work_end.strip()
+        config.buffer_minutes = int(buffer_minutes)
+        config.tone = tone
+        config.default_meeting_minutes = int(default_dur)
+        config.allow_auto_reply_unknown_senders = allow_unknown
+        config.allow_auto_reschedule_low_priority = allow_reschedule
+        config.deep_work_blocks = new_blocks
+        config.priority_contacts = new_contacts
+        storage.save_config(config)
+        st.success("Twin configuration saved!")
+        st.rerun()
 
 
 # ==============================================================================
@@ -412,10 +737,15 @@ with tab_rules:
 # ==============================================================================
 with tab_audit:
     st.subheader("Action Audit Log")
-    entries = storage.list_audit(limit=100)
-    if not entries:
-        st.info("No actions recorded yet. Run a message in Tab 1 to populate the audit log.")
+    if not audit_entries:
+        st.info("No actions recorded yet. Run a message or 'Simulate Full Day' in Tab 1.")
     else:
+        status_filter = st.multiselect(
+            "Filter by status",
+            ["auto_executed", "pending_approval", "approved", "rejected"],
+            default=["auto_executed", "pending_approval", "approved", "rejected"],
+        )
+        filtered = [e for e in audit_entries if e.status in status_filter]
         summary_rows = [
             {
                 "Timestamp": e.timestamp.replace("T", " "),
@@ -427,14 +757,25 @@ with tab_audit:
                 "Action": e.action_taken,
                 "Calendar Diff": e.calendar_diff,
             }
-            for e in entries
+            for e in filtered
         ]
         st.dataframe(summary_rows, use_container_width=True, hide_index=True)
 
-        st.markdown("**Inspect Audit Entry Details**")
-        for e in entries[:10]:
-            with st.expander(f"[{e.timestamp[11:19]}] {e.status.upper()} — {e.subject} ({e.sender_email})"):
+        st.markdown("**Detailed Trace Inspector**")
+        for e in filtered[:10]:
+            with st.expander(
+                f"[{e.timestamp[11:19]}] {e.status.upper()} — {e.subject} ({e.sender_email})"
+            ):
+                st.markdown(_status_pill(e.status), unsafe_allow_html=True)
                 st.write(f"**Action Taken:** {e.action_taken}")
-                st.write(f"**Reason / Rule:** {e.reason}")
+                st.write(f"**Rule / Reasoning:** {e.reason}")
                 st.write(f"**Calendar Diff:** {e.calendar_diff}")
-                st.code(e.reply_text, language=None)
+                st.markdown(
+                    f"""
+                    <div class="email-card">
+                        <div class="email-meta"><strong>Reply Snapshot</strong></div>
+                        <div class="email-body">{html.escape(e.reply_text)}</div>
+                    </div>
+                    """,
+                    unsafe_allow_html=True,
+                )
